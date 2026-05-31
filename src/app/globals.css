@@ -1,26 +1,184 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,400&family=Poppins:wght@600;700;800;900&display=swap');
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* ── Tailwind v4 theme tokens ── */
+@theme {
+  --color-navy:       #001A3F;
+  --color-navy-dark:  #001230;
+  --color-navy-deep:  #000d1f;
+  --color-amber:      #E58E26;
+  --color-amber-dark: #c97a1a;
+  --color-amber-50:   #fef9ef;
+  --color-bg-light:   #F8F9FA;
+
+  --font-sans: 'Inter', 'Poppins', ui-sans-serif, system-ui, sans-serif;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+/* ── Base resets ── */
+html {
+  scroll-behavior: smooth;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
+/* ── Scrollbar ── */
+::-webkit-scrollbar        { width: 5px; }
+::-webkit-scrollbar-track  { background: #f1f5f9; }
+::-webkit-scrollbar-thumb  { background: #cbd5e1; border-radius: 99px; }
+::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+/* ── Utilities ── */
+@layer utilities {
+  /* Native select with custom arrow (no JS needed) */
+  .custom-select {
+    -webkit-appearance: none;
+    -moz-appearance:    none;
+    appearance:         none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+    background-repeat:   no-repeat;
+    background-position: right 0 center;
+    background-size:     14px;
+    padding-right:       18px;
+    cursor:              pointer;
+  }
+
+  /* Focus ring on form inputs using our amber */
+  .input-amber-focus:focus {
+    outline:       none;
+    border-color:  #E58E26;
+    box-shadow:    0 0 0 3px rgba(229, 142, 38, 0.12);
+  }
+}
+
+/* ── Components ── */
+@layer components {
+  /* Property card image overlay */
+  .card-overlay {
+    background: linear-gradient(
+      to top,
+      rgba(0, 26, 63, 0.72) 0%,
+      transparent 60%
+    );
+  }
+
+  /* Destination card overlay */
+  .dest-overlay {
+    background: linear-gradient(
+      to top,
+      rgba(0, 0, 0, 0.75) 0%,
+      rgba(0, 0, 0, 0.18) 50%,
+      transparent 100%
+    );
+  }
+
+  /* Hero left gradient */
+  .hero-gradient {
+    background: linear-gradient(
+      to right,
+      #001A3F 0%,
+      #001A3F 6%,
+      rgba(0, 26, 63, 0.92) 22%,
+      rgba(0, 26, 63, 0.48) 50%,
+      rgba(0, 26, 63, 0.08) 100%
+    );
+  }
+
+  /* Hero bottom scrim */
+  .hero-scrim {
+    background: linear-gradient(
+      to top,
+      rgba(0, 26, 63, 0.68) 0%,
+      transparent 48%
+    );
+  }
+
+  /* Glass pill (navbar top strip badge) */
+  .glass-pill {
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    backdrop-filter: blur(8px);
+  }
+
+  /* Frosted stats bar */
+  .stats-bar {
+    background: rgba(255, 255, 255, 0.055);
+    backdrop-filter: blur(14px);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+  }
+
+  /* Section divider dots */
+  .section-divider {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  .section-divider::before,
+  .section-divider::after {
+    content: '';
+    display: block;
+    height: 3px;
+    width: 40px;
+    border-radius: 99px;
+    background: #001A3F;
+  }
+  .section-divider span {
+    display: block;
+    height: 3px;
+    width: 14px;
+    border-radius: 99px;
+    background: #E58E26;
+  }
+}
+
+/* ── Keyframe animations ── */
+@keyframes float-y {
+  0%, 100% { transform: translateY(0px);  }
+  50%       { transform: translateY(-7px); }
+}
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(16px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes pulse-ring {
+  0%   { box-shadow: 0 0 0 0   rgba(229, 142, 38, 0.38); }
+  70%  { box-shadow: 0 0 0 10px rgba(229, 142, 38, 0);   }
+  100% { box-shadow: 0 0 0 0   rgba(229, 142, 38, 0);    }
+}
+
+.float-badge      { animation: float-y   4.2s ease-in-out infinite; }
+.fade-up          { animation: fade-up   0.6s ease both; }
+.pulse-amber-btn  { animation: pulse-ring 2.4s ease-in-out infinite; }
+
+/* ── FAQ accordion smooth transition ── */
+.faq-body {
+  overflow: hidden;
+  transition: max-height 0.35s cubic-bezier(0.4, 0, 0.2, 1),
+              opacity    0.25s ease;
+}
+
+/* ── Hover underline grow ── */
+.hover-underline-grow {
+  position: relative;
+}
+.hover-underline-grow::after {
+  content: '';
+  position: absolute;
+  bottom: -2px;
+  left: 0;
+  width: 0;
+  height: 2px;
+  border-radius: 99px;
+  background: #E58E26;
+  transition: width 0.25s ease;
+}
+.hover-underline-grow:hover::after {
+  width: 100%;
 }
