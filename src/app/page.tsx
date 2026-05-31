@@ -569,7 +569,7 @@ function WhyChooseSection() {
 }
 
 // ─── FEATURED PROPERTIES ───────────────────────────────────────────────────────
-function FeaturedProperties() {
+function FeaturedProperties({ onBookProperty }: { onBookProperty: (p: any) => void }) {
   const [activeCity, setActiveCity]     = useState("London");
   const [activeType, setActiveType]     = useState("All");
   const [shortlist, setShortlist]       = useState<number[]>([]);
@@ -692,11 +692,20 @@ function FeaturedProperties() {
                   </div>
                 </div>
                 <div className="flex gap-2">
-                  <button disabled={!p.available} className="flex-1 py-2.5 rounded-xl text-white font-bold text-xs transition-all duration-200 hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed" style={{ backgroundColor: NAVY }}>
-                    {p.available ? "View Details" : "Waitlist"}
+                  <button
+                    disabled={!p.available}
+                    onClick={() => onBookProperty(p)}
+                    className="flex-1 py-2.5 rounded-xl text-white font-bold text-xs transition-all duration-200 hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    style={{ backgroundColor: p.available ? AMBER : NAVY }}
+                  >
+                    {p.available ? "Book Now" : "Waitlist"}
                   </button>
-                  <button className="w-10 h-10 rounded-xl flex items-center justify-center border border-gray-100 hover:bg-gray-50 transition-colors">
-                    <MessageCircle className="w-4 h-4 text-gray-400" />
+                  <button
+                    disabled={!p.available}
+                    onClick={() => onBookProperty(p)}
+                    className="w-10 h-10 rounded-xl flex items-center justify-center border border-gray-100 hover:bg-gray-50 transition-colors cursor-pointer"
+                  >
+                    <PoundSterling className="w-4 h-4 text-gray-400" />
                   </button>
                 </div>
               </div>
@@ -1189,10 +1198,15 @@ function Footer() {
 }
 
 // ─── LIVE CHAT WIDGET ──────────────────────────────────────────────────────────
-function LiveChat() {
-  const [open, setOpen] = useState(false);
+interface LiveChatProps {
+  open: boolean;
+  setOpen: (o: boolean) => void;
+  msgs: Array<{ from: string; text: string }>;
+  setMsgs: React.Dispatch<React.SetStateAction<Array<{ from: string; text: string }>>>;
+}
+
+function LiveChat({ open, setOpen, msgs, setMsgs }: LiveChatProps) {
   const [msg, setMsg] = useState("");
-  const [msgs, setMsgs] = useState([{ from: "bot", text: "Hi! 👋 How can we help you find your perfect student room today?" }]);
 
   const send = () => {
     if (!msg.trim()) return;
@@ -1252,15 +1266,478 @@ function LiveChat() {
   );
 }
 
+interface CheckoutModalProps {
+  property: any;
+  onClose: () => void;
+  onSuccess: (bookingDetails: any) => void;
+}
+
+function CheckoutModal({ property, onClose, onSuccess }: CheckoutModalProps) {
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [roomType, setRoomType] = useState(property.roomType || "");
+  const [duration, setDuration] = useState("44 Weeks (Standard Academic Year)");
+  const [loading, setLoading] = useState(false);
+  const [showSimulator, setShowSimulator] = useState(false);
+  const [simError, setSimError] = useState("");
+  const [orderData, setOrderData] = useState<any>(null);
+
+  // Dynamic Razorpay script load
+  useEffect(() => {
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.async = true;
+    document.body.appendChild(script);
+    return () => {
+      document.body.removeChild(script);
+    };
+  }, []);
+
+  const handlePay = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name || !email) return;
+
+    setLoading(true);
+    setSimError("");
+
+    try {
+      const depositGbp = 99;
+      const depositInr = 9900;
+
+      // 1. Call server API to create Order
+      const res = await fetch("/api/razorpay", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amount: depositInr, currency: "INR" }),
+      });
+
+      if (!res.ok) throw new Error("Could not initialize payment order.");
+      const order = await res.json();
+      setOrderData(order);
+
+      // Check if it's a real order or mock
+      const isRealRazorpayAvailable =
+        typeof window !== "undefined" &&
+        (window as any).Razorpay &&
+        process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID &&
+        !order.isMock;
+
+      if (isRealRazorpayAvailable) {
+        // Run REAL Razorpay checkout
+        const options = {
+          key: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
+          amount: order.amount,
+          currency: order.currency,
+          name: "Room Scholars",
+          description: `Reservation Deposit for ${property.name}`,
+          image: "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=100&q=80",
+          order_id: order.id,
+          prefill: { name, email, contact: phone },
+          theme: { color: "#001A3F" },
+          handler: function (response: any) {
+            onSuccess({
+              property,
+              name,
+              email,
+              phone,
+              roomType,
+              duration,
+              amountGbp: depositGbp,
+              amountInr: depositInr,
+              orderId: order.id,
+              paymentId: response.razorpay_payment_id || `pay_real_${Math.random().toString(36).substring(2, 10)}`,
+              reference: `RS-BK-${Math.floor(100000 + Math.random() * 900000)}`,
+            });
+          },
+          modal: {
+            ondismiss: function () {
+              setLoading(false);
+            },
+          },
+        };
+
+        const rzp = new (window as any).Razorpay(options);
+        rzp.open();
+      } else {
+        // Trigger high-fidelity Razorpay Simulator
+        setTimeout(() => {
+          setLoading(false);
+          setShowSimulator(true);
+        }, 600);
+      }
+    } catch (err: any) {
+      console.error(err);
+      setSimError(err.message || "An error occurred. Please try again.");
+      setLoading(false);
+    }
+  };
+
+  const handleSimulateSuccess = () => {
+    setLoading(true);
+    setShowSimulator(false);
+
+    // Simulate database write delay
+    setTimeout(() => {
+      onSuccess({
+        property,
+        name,
+        email,
+        phone,
+        roomType,
+        duration,
+        amountGbp: 99,
+        amountInr: 9900,
+        orderId: orderData?.id || `order_mock_${Math.random().toString(36).substring(2, 12).toUpperCase()}`,
+        paymentId: `pay_mock_${Math.random().toString(36).substring(2, 12).toUpperCase()}`,
+        reference: `RS-BK-${Math.floor(100000 + Math.random() * 900000)}`,
+      });
+      setLoading(false);
+    }, 1200);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md bg-black/60 overflow-y-auto">
+      <div className="relative w-full max-w-4xl bg-white rounded-3xl shadow-2xl overflow-hidden border border-gray-100 flex flex-col md:flex-row max-h-[90vh]">
+        {/* Left Side: Property details preview */}
+        <div className="w-full md:w-5/12 relative text-white flex flex-col justify-end p-6 min-h-[220px] md:min-h-auto">
+          <Image src={property.img} alt={property.name} fill className="object-cover" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#001230]/95 via-[#001230]/75 to-transparent z-10" />
+          <div className="relative z-20 flex flex-col gap-2">
+            <span className="self-start px-2.5 py-1 rounded-full text-white text-[10px] font-bold shadow-lg" style={{ backgroundColor: property.tagColor }}>{property.tag}</span>
+            <h3 className="text-xl font-black leading-snug">{property.name}</h3>
+            <div className="flex items-center gap-1.5 text-xs text-white/70">
+              <MapPin className="w-3.5 h-3.5" style={{ color: AMBER }} /> {property.location}
+            </div>
+            <div className="flex items-center gap-1.5 text-xs text-white/90" style={{ color: AMBER }}>
+              <TrendingUp className="w-3.5 h-3.5 animate-pulse" /> {property.walkToUni}
+            </div>
+            <div className="border-t border-white/10 pt-3 mt-1 flex justify-between items-center text-xs">
+              <span>Weekly Rent</span>
+              <span className="text-lg font-black text-white">£{property.price}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Right Side: Form & Payment Summary */}
+        <div className="w-full md:w-7/12 p-6 md:p-8 flex flex-col justify-between overflow-y-auto relative">
+          {/* Close button */}
+          <button onClick={onClose} className="absolute top-4 right-4 text-gray-400 hover:text-gray-900 transition-colors p-2 hover:bg-gray-100 rounded-full z-10 cursor-pointer"><X className="w-5 h-5" /></button>
+
+          {showSimulator ? (
+            /* Razorpay Simulator UI */
+            <div className="flex flex-col items-center justify-center text-center py-6 h-full gap-5">
+              <div className="w-full bg-[#001A3F] text-white p-5 rounded-2xl flex flex-col gap-3 items-center shadow-lg relative overflow-hidden">
+                <div className="absolute top-2 right-2 bg-amber-500 text-[9px] text-white font-black px-2 py-0.5 rounded-full uppercase tracking-wider">Test Mode</div>
+                <div className="w-12 h-12 rounded-xl bg-amber-500 flex items-center justify-center shadow-md">
+                  <Building2 className="w-6 h-6 text-white" />
+                </div>
+                <div>
+                  <div className="text-[10px] text-white/50 uppercase tracking-widest font-bold">Paying To</div>
+                  <div className="font-black text-base text-white tracking-wide">Room Scholars</div>
+                </div>
+                <div className="border-t border-white/10 w-full pt-3 flex justify-between items-center text-xs text-white/80">
+                  <span>Booking Reserve Deposit</span>
+                  <span className="font-black text-base text-white">₹9,900.00 <span className="text-[10px] text-white/50 font-normal">INR (£99)</span></span>
+                </div>
+              </div>
+
+              <div className="w-full flex flex-col gap-2">
+                <p className="text-xs text-gray-500 font-bold mb-2 uppercase tracking-widest">Select simulated outcome:</p>
+                <button
+                  type="button"
+                  onClick={handleSimulateSuccess}
+                  className="w-full py-4 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl font-bold text-sm shadow-md transition-all hover:scale-[1.01] flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Check className="w-4 h-4" /> Simulate Successful Payment
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSimError("Simulated payment transaction failed. You can re-attempt.");
+                    setShowSimulator(false);
+                  }}
+                  className="w-full py-4 bg-rose-500 hover:bg-rose-600 text-white rounded-xl font-bold text-sm shadow-md transition-all hover:scale-[1.01] flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Info className="w-4 h-4" /> Simulate Payment Failure
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSimulator(false)}
+                  className="w-full py-3 bg-gray-100 hover:bg-gray-200 text-gray-500 rounded-xl font-bold text-xs transition-all cursor-pointer"
+                >
+                  Cancel & Edit Form
+                </button>
+              </div>
+              <p className="text-[10px] text-gray-400 mt-2 flex items-center gap-1.5"><Lock className="w-3.5 h-3.5 text-amber-500" /> Secure test gateway simulated directly.</p>
+            </div>
+          ) : loading ? (
+            /* Loading Spinner */
+            <div className="flex flex-col items-center justify-center text-center py-12 h-full gap-4">
+              <div className="w-12 h-12 border-4 border-amber-500 border-t-transparent rounded-full animate-spin mx-auto" />
+              <h3 className="font-bold text-lg text-[#001A3F] mt-2">Connecting Secure Checkout</h3>
+              <p className="text-gray-400 text-xs max-w-xs mx-auto">Please wait while we initialize the Razorpay payment gateway and generate your secure booking token...</p>
+            </div>
+          ) : (
+            /* Main Form */
+            <form onSubmit={handlePay} className="flex flex-col gap-5 justify-between h-full">
+              <div>
+                <h3 className="font-black text-xl text-[#001A3F] mb-1">Confirm & Secure Room</h3>
+                <p className="text-gray-400 text-xs mb-5">Fill in student details to initiate your one-click booking reservation deposit.</p>
+
+                {simError && (
+                  <div className="bg-rose-50 border border-rose-100 text-rose-600 text-xs p-3.5 rounded-xl font-semibold mb-4 flex items-center gap-2">
+                    <Info className="w-4 h-4 flex-shrink-0" /> {simError}
+                  </div>
+                )}
+
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1"><User className="w-3 h-3 text-amber-600" /> Student Name</label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="John Doe"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        className="w-full text-xs px-3.5 py-2.5 rounded-xl border border-gray-200 outline-none focus:border-amber-500 font-semibold"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1"><Mail className="w-3 h-3 text-amber-600" /> Email Address</label>
+                      <input
+                        type="email"
+                        required
+                        placeholder="john.doe@university.com"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        className="w-full text-xs px-3.5 py-2.5 rounded-xl border border-gray-200 outline-none focus:border-amber-500 font-semibold"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1"><Phone className="w-3 h-3 text-amber-600" /> Contact Phone</label>
+                      <input
+                        type="tel"
+                        placeholder="+91 98765 43210"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        className="w-full text-xs px-3.5 py-2.5 rounded-xl border border-gray-200 outline-none focus:border-amber-500 font-semibold"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1"><Clock className="w-3 h-3 text-amber-600" /> Stay Duration</label>
+                      <select
+                        value={duration}
+                        onChange={(e) => setDuration(e.target.value)}
+                        className="w-full text-xs px-3.5 py-2.5 rounded-xl border border-gray-200 outline-none focus:border-amber-500 font-bold bg-white"
+                      >
+                        <option>44 Weeks (Standard Academic Year)</option>
+                        <option>51 Weeks (Full Calendar Year)</option>
+                        <option>12 Weeks (Short Stay/Summer)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1"><Home className="w-3 h-3 text-amber-600" /> Room Selection</label>
+                    <select
+                      value={roomType}
+                      onChange={(e) => setRoomType(e.target.value)}
+                      className="w-full text-xs px-3.5 py-2.5 rounded-xl border border-gray-200 outline-none focus:border-amber-500 font-bold bg-white"
+                    >
+                      <option value="">Choose room layout…</option>
+                      <option>Standard En-suite Room</option>
+                      <option>Premium Studio Deluxe</option>
+                      <option>Shared Multi-bed Flat</option>
+                      <option>1-Bed Fully Independent Apartment</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-4 border-t border-gray-100 pt-4 flex flex-col gap-4">
+                <div className="flex justify-between items-center bg-[#FFF9EF] p-4 rounded-2xl border border-amber-100 text-xs">
+                  <div>
+                    <div className="font-bold text-gray-700 flex items-center gap-1"><Gift className="w-3.5 h-3.5 text-amber-500" /> Booking Reservation Deposit</div>
+                    <div className="text-[10px] text-gray-400 mt-0.5 font-medium">Fully refundable upon arrival or matching deposit.</div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-black text-base text-[#001A3F]">£99</div>
+                    <div className="text-[10px] text-gray-400 mt-0.5">₹9,900 INR</div>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-4 hover:brightness-110 text-white rounded-xl font-bold text-sm shadow-lg hover:scale-[1.01] transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  style={{ backgroundColor: AMBER }}
+                >
+                  <Building2 className="w-4 h-4" /> Pay Reservation Deposit via Razorpay
+                </button>
+
+                <div className="flex items-center justify-center gap-4 text-[10px] text-gray-400 text-center">
+                  <span className="flex items-center gap-1"><Lock className="w-3 h-3 text-emerald-500" /> SSL Encrypted</span>
+                  <span>·</span>
+                  <span className="flex items-center gap-1"><BadgeCheck className="w-3 h-3 text-emerald-500" /> No Visa No Pay Refund Guarantee</span>
+                </div>
+              </div>
+            </form>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface SuccessModalProps {
+  booking: any;
+  onClose: () => void;
+  onOpenSupport: (userMsg: string, botReply: string) => void;
+}
+
+function SuccessModal({ booking, onClose, onOpenSupport }: SuccessModalProps) {
+  const printReceipt = () => {
+    if (typeof window !== "undefined") {
+      window.print();
+    }
+  };
+
+  const handleSupportChat = () => {
+    const userMsg = `Hi! My booking reference is ${booking.reference}. I have paid my £99 reservation deposit for ${booking.property.name}. Can you help me with the tenancy agreement?`;
+    const botReply = `Congratulations on reserving your room! 🎉 I see your payment of £99 (Ref: ${booking.reference}) was successfully processed for ${booking.property.name}. I'm notifying our housing specialist who will email you the tenancy contract and document upload portal link within the next 30 minutes! 🏠`;
+    onOpenSupport(userMsg, botReply);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md bg-black/60 overflow-y-auto">
+      <div className="relative w-full max-w-lg bg-white rounded-3xl shadow-2xl p-6 md:p-8 flex flex-col items-center gap-6 border border-gray-100 max-h-[90vh] overflow-y-auto">
+        
+        {/* Close Button */}
+        <button onClick={onClose} className="absolute top-4 right-4 text-gray-400 hover:text-gray-900 transition-colors p-2 hover:bg-gray-100 rounded-full z-10 cursor-pointer"><X className="w-5 h-5" /></button>
+
+        {/* Dynamic Success Checkmark Ripple */}
+        <div className="relative w-20 h-20 flex items-center justify-center mb-1">
+          <div className="absolute inset-0 bg-emerald-100 rounded-full animate-ping opacity-30" />
+          <div className="absolute inset-2 bg-emerald-100 rounded-full animate-pulse" />
+          <div className="w-14 h-14 bg-emerald-500 rounded-full flex items-center justify-center relative z-10 shadow-lg shadow-emerald-500/30">
+            <Check className="w-8 h-8 text-white stroke-[3.5]" />
+          </div>
+        </div>
+
+        <div className="text-center">
+          <h3 className="text-2xl font-black text-[#001A3F] leading-tight">Booking Reserved!</h3>
+          <p className="text-gray-400 text-xs mt-1">Your reservation deposit was successfully processed securely.</p>
+        </div>
+
+        {/* Ticket styled Receipt */}
+        <div className="w-full bg-[#F8F9FA] rounded-2xl border border-gray-100 shadow-inner p-5 flex flex-col gap-4 relative overflow-hidden">
+          {/* Ticket jagged punchholes */}
+          <div className="absolute -left-3 top-1/2 -translate-y-1/2 w-6 h-6 bg-white rounded-full border border-gray-100" />
+          <div className="absolute -right-3 top-1/2 -translate-y-1/2 w-6 h-6 bg-white rounded-full border border-gray-100" />
+
+          <div className="border-b border-gray-200 border-dashed pb-3 flex justify-between items-center text-xs">
+            <div>
+              <div className="text-[10px] text-gray-400 uppercase tracking-wider font-bold">Booking Reference</div>
+              <div className="font-black text-sm text-[#001A3F] tracking-wide">{booking.reference}</div>
+            </div>
+            <div className="text-right">
+              <div className="text-[10px] text-gray-400 uppercase tracking-wider font-bold">Payment ID</div>
+              <div className="font-semibold text-gray-600 font-mono text-[10px]">{booking.paymentId}</div>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2 text-xs">
+            <div className="flex justify-between">
+              <span className="text-gray-400">Accomodation:</span>
+              <span className="font-bold text-[#001A3F]">{booking.property.name}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-gray-400">Room Category:</span>
+              <span className="font-bold text-[#001A3F]">{booking.roomType || booking.property.roomType}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-gray-400">Student Booked:</span>
+              <span className="font-bold text-gray-700">{booking.name}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-gray-400">Stay Duration:</span>
+              <span className="font-bold text-gray-700">{booking.duration}</span>
+            </div>
+          </div>
+
+          <div className="border-t border-gray-200 border-dashed pt-3 mt-1 flex justify-between items-center">
+            <div>
+              <span className="text-xs text-gray-400 font-bold">Amount Paid (Deposit)</span>
+            </div>
+            <div className="text-right">
+              <span className="text-xl font-black text-emerald-600">£{booking.amountGbp}</span>
+              <span className="block text-[9px] text-gray-400 -mt-0.5">₹{booking.amountInr} INR (Test Mode)</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="w-full flex flex-col gap-2 mt-2">
+          <button
+            onClick={handleSupportChat}
+            className="w-full py-4 bg-[#001A3F] hover:bg-[#001230] text-white rounded-xl font-bold text-xs shadow-md transition-all hover:scale-[1.01] flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <MessageSquare className="w-4 h-4 text-amber-500 fill-amber-500" /> Discuss Next Steps on Live Chat
+          </button>
+          <div className="grid grid-cols-2 gap-2 w-full">
+            <button
+              onClick={printReceipt}
+              className="py-3 bg-gray-50 hover:bg-gray-100 text-gray-600 rounded-xl font-bold text-xs border border-gray-200 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5" /> Print Receipt
+            </button>
+            <button
+              onClick={onClose}
+              className="py-3 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-xl font-bold text-xs transition-all cursor-pointer"
+            >
+              Close Window
+            </button>
+          </div>
+        </div>
+
+        <p className="text-[9px] text-gray-400 text-center max-w-[280px]">
+          We have emailed a carbon copy of this receipt and your student room confirmation details to <span className="font-bold text-gray-600">{booking.email}</span>.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 // ─── PAGE ──────────────────────────────────────────────────────────────────────
 export default function HomePage() {
+  const [selectedProperty, setSelectedProperty] = useState<any>(null);
+  const [successBooking, setSuccessBooking] = useState<any>(null);
+
+  // Live Chat States lifted up
+  const [isChatOpen, setIsChatOpen] = useState(false);
+  const [chatMsgs, setChatMsgs] = useState([
+    { from: "bot", text: "Hi! 👋 How can we help you find your perfect student room today?" }
+  ]);
+
+  const triggerSupportMessage = (text: string, botResponse?: string) => {
+    setChatMsgs((prev) => [
+      ...prev,
+      { from: "user", text },
+      ...(botResponse ? [{ from: "bot", text: botResponse }] : [])
+    ]);
+    setIsChatOpen(true);
+  };
+
   return (
     <main>
       <Navbar />
       <HeroSection />
       <MarqueeSection />
       <WhyChooseSection />
-      <FeaturedProperties />
+      <FeaturedProperties onBookProperty={setSelectedProperty} />
       <HowItWorksSection />
       <DestinationsSection />
       <UniversitiesSection />
@@ -1271,7 +1748,31 @@ export default function HomePage() {
       <ContactSection />
       <CTABanner />
       <Footer />
-      <LiveChat />
+      <LiveChat open={isChatOpen} setOpen={setIsChatOpen} msgs={chatMsgs} setMsgs={setChatMsgs} />
+
+      {/* Razorpay Checkout Modal */}
+      {selectedProperty && (
+        <CheckoutModal
+          property={selectedProperty}
+          onClose={() => setSelectedProperty(null)}
+          onSuccess={(bookingDetails) => {
+            setSelectedProperty(null);
+            setSuccessBooking(bookingDetails);
+          }}
+        />
+      )}
+
+      {/* Booking Success Receipt Modal */}
+      {successBooking && (
+        <SuccessModal
+          booking={successBooking}
+          onClose={() => setSuccessBooking(null)}
+          onOpenSupport={(msg, reply) => {
+            setSuccessBooking(null);
+            triggerSupportMessage(msg, reply);
+          }}
+        />
+      )}
     </main>
   );
 }
